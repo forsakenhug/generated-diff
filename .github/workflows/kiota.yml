@@ -1,0 +1,68 @@
+name: Kiota cross-platform proof
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  generate:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            artifact: windows
+            asset: win-x64.zip
+            digest: 3d9c5f5909c69ca0ccd8e840a255cb1cf46a93a2bdb31cb678bf98622e263fac
+            bin: kiota.exe
+          - runner: ubuntu-latest
+            artifact: linux
+            asset: linux-x64.zip
+            digest: 447797aa669a084cf5b18e6d5d96b6d59d43f10f30a2c450635cd4e864152
+            bin: kiota
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Generate from the same local OpenAPI document
+        shell: pwsh
+        env:
+          KIOTA_OFFLINE_ENABLED: 'true'
+          KIOTA_TELEMETRY_OPTOUT: '1'
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+        run: |
+          $ErrorActionPreference='Stop'
+          Invoke-WebRequest 'https://github.com/microsoft/kiota/releases/download/v1.40.0/${{ matrix.asset }}' -OutFile tool.zip
+          if ((Get-FileHash tool.zip).Hash -ne '${{ matrix.digest }}') { throw 'Release digest differs' }
+          Expand-Archive tool.zip tool
+          $bin=(Get-ChildItem tool -Recurse -Filter '${{ matrix.bin }}' | Select-Object -First 1).FullName
+          if(-not $IsWindows){ chmod +x $bin; if($LASTEXITCODE){exit $LASTEXITCODE} }
+          & $bin generate -l typescript -d examples/openapi.json -o output -c ApiClient
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: output/**/*.ts
+          if-no-files-found: error
+  compare:
+    needs: generate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          path: outputs
+      - run: python -m unittest -v
+      - name: No substantive generated-code differences
+        shell: bash
+        run: |
+          set -euo pipefail
+          python generated_diff.py outputs/windows outputs/linux --suffix .ts --ignore-eol-only | tee proof.json
+          python -c 'import json; x=json.load(open("proof.json")); assert x["eol_only"], x'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: receipt
+          path: proof.json

@@ -1,0 +1,1 @@
+{"openapi":"3.0.3","info":{"title":"Greeting API","version":"1.0"},"servers":[{"url":"https://example.invalid"}],"paths":{"/greeting":{"get":{"operationId":"greeting","responses":{"200":{"description":"Greeting","content":{"application/json":{"schema":{"type":"object","properties":{"message":{"type":"string"}}}}}}}}}}}
