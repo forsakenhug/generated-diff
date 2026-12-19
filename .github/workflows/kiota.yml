@@ -28,12 +28,14 @@ jobs:
       - name: Generate from the same local OpenAPI document
         shell: pwsh
         env:
+          GH_TOKEN: ${{ github.token }}
           KIOTA_OFFLINE_ENABLED: 'true'
           KIOTA_TELEMETRY_OPTOUT: '1'
           DOTNET_CLI_TELEMETRY_OPTOUT: '1'
         run: |
           $ErrorActionPreference='Stop'
-          Invoke-WebRequest 'https://github.com/microsoft/kiota/releases/download/v1.40.0/${{ matrix.asset }}' -OutFile tool.zip
+          gh release download v1.40.0 -R microsoft/kiota -p '${{ matrix.asset }}' -O tool.zip
+          if($LASTEXITCODE){exit $LASTEXITCODE}
           if ((Get-FileHash tool.zip).Hash -ne '${{ matrix.digest }}') { throw 'Release digest differs' }
           Expand-Archive tool.zip tool
           $bin=(Get-ChildItem tool -Recurse -Filter '${{ matrix.bin }}' | Select-Object -First 1).FullName
