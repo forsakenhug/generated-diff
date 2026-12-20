@@ -44,6 +44,41 @@ class GeneratedDiffTest(unittest.TestCase):
         for v in [b"same",b"same\r",b"\xef\xbb\xbfsame\n"]:
             self.assertEqual(self.compare({"a.ts":v},{"a.ts":b"same\n"},"--ignore-eol-only").returncode,1)
 
+    def test_integer_field_only_still_fails_strict_comparison(self):
+        before = b"cb 0 samples=3\n  ev type=8 uid=1 pos=0\n  ev type=2 uid=1 pos=1\n"
+        after = before.replace(b"uid=1", b"uid=-20")
+        flags = ("--integer-field", "uid", "--record-prefix", "  ev ", "--ignore-eol-only")
+        r = self.compare({"event.ts": before}, {"event.ts": after}, *flags)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["field_only"], ["event.ts"])
+        self.assertEqual(json.loads(r.stdout)["changed"], [])
+        r = self.compare({"event.ts": before}, {"event.ts": after})
+        self.assertNotIn("field_only", json.loads(r.stdout))
+        self.assertEqual(json.loads(r.stdout)["changed"], ["event.ts"])
+
+    def test_integer_field_rejects_other_or_ambiguous_edits(self):
+        flags = ("--integer-field", "uid", "--record-prefix", "  ev ")
+        for a, b in [
+            (b"  ev uid=0 pos=0\n", b"  ev uid=1 pos=1\n"),
+            (b"  ev uid=0\n", b"  ev uid=1\r\n"),
+            (b"  ev uid=0\n", b"  ev uid=1\n  ev uid=2\n"),
+            (b"  cb uid=0\n", b"  cb uid=1\n"),
+            (b"  ev parent_uid=0\n", b"  ev parent_uid=1\n"),
+            (b"  ev uid=0 uid=2\n", b"  ev uid=1 uid=2\n"),
+            (b"  ev uid=0 uid=unknown\n", b"  ev uid=1 uid=unknown\n"),
+            (b"  ev uid=0\n", b"  ev uid=unknown\n"),
+            (b"  ev uid=0\n", b"  ev uid= 1\n"),
+        ]:
+            with self.subTest(after=b):
+                r = self.compare({"event.ts": a}, {"event.ts": b}, *flags)
+                report = json.loads(r.stdout)
+                self.assertEqual((r.returncode, report["field_only"], report["changed"]),
+                                 (1, [], ["event.ts"]))
+
+    def test_integer_field_requires_a_record_prefix(self):
+        r = self.compare({"event.ts": b"same"}, {"event.ts": b"same"}, "--integer-field", "uid")
+        self.assertEqual(r.returncode, 2)
+
     def test_bad_input_and_wrong_suffix(self):
         for v in [b"\xff",b"foo\0"]:
             self.assertEqual(self.compare({"a.ts":v},{"a.ts":v}).returncode,2)
